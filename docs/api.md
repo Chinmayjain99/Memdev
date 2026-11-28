@@ -19,7 +19,7 @@ The client keeps only the short-lived access token in JavaScript memory. On appl
 
 ## CORS and request credentials
 
-`backend/src/app.ts` enables credentialed CORS only for configured `AUTH_WEB_ORIGIN`, allows `Content-Type`, `Authorization`, `If-Match`, and `X-Memdev-Request`, and does not allow wildcard origins with credentials. Set the local frontend origin to backend `AUTH_WEB_ORIGIN` (default `http://localhost:5173`). Set `VITE_API_BASE_URL` to the backend origin in the local frontend environment.
+`backend/src/app.ts` enables credentialed CORS only for configured `AUTH_WEB_ORIGIN` and the optional exact `AUTH_EXTENSION_ORIGIN`, allows `Content-Type`, `Authorization`, `If-Match`, and `X-Memdev-Request`, and does not allow wildcard origins with credentials. Set the local frontend origin to backend `AUTH_WEB_ORIGIN` (default `http://localhost:5173`). For extension sign-in, configure `AUTH_EXTENSION_ORIGIN` to the installed Chrome extension ID; see [extension setup](../extension/README.md).
 
 ## HTTP errors
 
@@ -44,7 +44,7 @@ Successful memory responses use `{ "memory": { ... } }`, except `GET /memories`,
 | `GET /sync/changes?cursor=0&limit=100` | Pull this caller’s changes after the cursor (limit 1–500, default 100). |
 | `POST /sync/mutations` | Apply up to 25 authenticated, idempotent create/update/delete mutations. |
 
-For text captures, `captureType: "text"` requires nonblank `selectedText`. URL captures use `captureType: "url"` and an absolute HTTP(S) `sourceUrl`. Both support title, manual note, tags, topic, language, code metadata, page title/domain, and an optional client timestamp where appropriate. The client cannot set IDs, ownership, server timestamps, `version`, revisit counters, deletion state, or search internals.
+For text captures, `captureType: "text"` requires nonblank `selectedText`; surrounding whitespace is preserved for explicit selection capture. URL captures use `captureType: "url"` and an absolute HTTP(S) `sourceUrl`. Both support title, manual note, tags, topic, language, code metadata, page title/domain, and an optional client timestamp where appropriate. The client cannot set IDs, ownership, server timestamps, `version`, revisit counters, deletion state, or search internals.
 
 ## Pagination and ordering
 
@@ -74,4 +74,4 @@ Errors use `{ "error": { "code": string, "message": string } }`. Invalid fields,
 
 ## Deferred phases
 
-Semantic/vector search, full dashboard functionality, browser extension, OAuth providers, and deployment remain deferred. The API uses the existing database-managed `search_vector` for lexical search and never exposes it.
+Semantic/vector search, OAuth providers, and deployment remain deferred. The dashboard and browser extension use the existing API. The API uses the existing database-managed `search_vector` for lexical search and never exposes it.

@@ -19,8 +19,8 @@ export function requireAuth(config: AppConfig): RequestHandler {
 }
 
 export const requireSameOrigin: RequestHandler = (request, response, next) => {
-  const allowed = request.app.get('authWebOrigin') as string | undefined;
-  if (request.get('origin') !== allowed || request.get('x-memdev-request') !== '1') {
+  const allowed = request.app.get('authOrigins') as string[] | undefined;
+  if (!allowed?.includes(request.get('origin') ?? '') || request.get('x-memdev-request') !== '1') {
     response.status(403).json({ error: { code: 'CSRF_REJECTED', message: 'Request origin could not be verified' } });
     return;
   }

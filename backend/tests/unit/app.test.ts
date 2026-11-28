@@ -31,6 +31,13 @@ describe('configuration', () => {
     assert.equal(config.DB_NAME, 'memdev');
   });
 
+  it('accepts only an exact Chrome extension origin for extension authentication', () => {
+    const extension = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    assert.equal(parseConfig({ AUTH_JWT_SECRET: 'test-only-secret-that-is-long-enough-32', AUTH_EXTENSION_ORIGIN: extension }).AUTH_EXTENSION_ORIGIN, extension);
+    assert.throws(() => parseConfig({ AUTH_JWT_SECRET: 'test-only-secret-that-is-long-enough-32', AUTH_EXTENSION_ORIGIN: 'chrome-extension://*' }));
+    assert.throws(() => parseConfig({ AUTH_JWT_SECRET: 'test-only-secret-that-is-long-enough-32', AUTH_EXTENSION_ORIGIN: 'https://app.example.test' }));
+  });
+
   it('rejects invalid ports and missing production credentials', () => {
     assert.throws(() => parseConfig({ PORT: '70000' }));
     assert.throws(() => parseConfig({ NODE_ENV: 'production' }));

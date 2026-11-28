@@ -8,6 +8,7 @@ import { prepareTestDatabase, testConfig, testPool } from './test-db.js';
 
 const app = createApp(testPool, testConfig);
 const origin = testConfig.AUTH_WEB_ORIGIN;
+const extensionOrigin = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const password = 'Correct horse battery staple 4!';
 const email = () => `auth-${randomUUID()}@example.test`;
 const cookieValue = (response: request.Response): string => {
@@ -75,6 +76,28 @@ describe('authentication API', () => {
     const response = await request(app).post('/auth/logout').set('Origin', 'https://attacker.example').set('X-Memdev-Request', '1');
     assert.equal(response.status, 403);
     assert.equal(response.body.error.code, 'CSRF_REJECTED');
+  });
+
+  it('supports an explicitly configured extension origin with secure cross-site refresh cookies', async () => {
+    const extensionConfig = { ...testConfig, AUTH_EXTENSION_ORIGIN: extensionOrigin };
+    const extensionApp = createApp(testPool, extensionConfig);
+    const response = await request(extensionApp).post('/auth/register').set('Origin', extensionOrigin)
+      .set('X-Memdev-Request', '1').send({ email: email(), password });
+    assert.equal(response.status, 201);
+    assert.equal(response.headers['access-control-allow-origin'], extensionOrigin);
+    assert.equal(response.headers['access-control-allow-credentials'], 'true');
+    assert.match(response.headers['set-cookie']?.[0] ?? '', /SameSite=None/i);
+    assert.match(response.headers['set-cookie']?.[0] ?? '', /; Secure/i);
+    const cookie = cookieValue(response);
+    const refreshed = await request(extensionApp).post('/auth/refresh').set('Origin', extensionOrigin)
+      .set('X-Memdev-Request', '1').set('Cookie', cookie);
+    assert.equal(refreshed.status, 200);
+    assert.equal((await request(extensionApp).get('/auth/me')
+      .set('Authorization', `Bearer ${refreshed.body.accessToken}`)).body.user.id, response.body.user.id);
+    const blocked = await request(extensionApp).post('/auth/login').set('Origin', 'chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+      .set('X-Memdev-Request', '1').send({ email: response.body.user.email, password });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.headers['access-control-allow-origin'], undefined);
   });
 
   it('rotates refresh tokens, rejects old tokens, and revokes the family on detected replay', async () => {

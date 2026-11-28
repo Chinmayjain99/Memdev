@@ -19,26 +19,26 @@ export function createAuthRouter(pool: Pool, config: AppConfig): Router {
   router.post('/register', csrf, limit, async (request, response, next) => {
     const input = registerSchema.safeParse(request.body);
     if (!input.success) { response.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid registration details' } }); return; }
-    try { sendAuth(response, await auth.register(input.data), config, 201); } catch (error) { next(error); }
+    try { sendAuth(response, await auth.register(input.data), config, 201, request.get('origin')); } catch (error) { next(error); }
   });
   router.post('/login', csrf, limit, async (request, response, next) => {
     const input = loginSchema.safeParse(request.body);
     if (!input.success) { response.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid login details' } }); return; }
-    try { sendAuth(response, await auth.login(input.data), config); } catch (error) { next(error); }
+    try { sendAuth(response, await auth.login(input.data), config, 200, request.get('origin')); } catch (error) { next(error); }
   });
   router.post('/refresh', csrf, limit, async (request, response, next) => {
     try {
-      sendAuth(response, await auth.refresh(request.cookies?.[cookieName] ?? ''), config);
-    } catch (error) { response.clearCookie(cookieName, cookieOptions(config)); next(error); }
+      sendAuth(response, await auth.refresh(request.cookies?.[cookieName] ?? ''), config, 200, request.get('origin'));
+    } catch (error) { response.clearCookie(cookieName, cookieOptions(config, request.get('origin'))); next(error); }
   });
   router.post('/logout', csrf, async (request, response, next) => {
-    try { await auth.logout(request.cookies?.[cookieName]); response.clearCookie(cookieName, cookieOptions(config)); response.status(204).end(); }
+    try { await auth.logout(request.cookies?.[cookieName]); response.clearCookie(cookieName, cookieOptions(config, request.get('origin'))); response.status(204).end(); }
     catch (error) { next(error); }
   });
   router.post('/logout-all', csrf, requireAuth(config), async (request, response, next) => {
     const userId = request.auth?.id;
     if (!userId) { response.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } }); return; }
-    try { await auth.logoutAll(userId); response.clearCookie(cookieName, cookieOptions(config)); response.status(204).end(); }
+    try { await auth.logoutAll(userId); response.clearCookie(cookieName, cookieOptions(config, request.get('origin'))); response.status(204).end(); }
     catch (error) { next(error); }
   });
   router.get('/me', requireAuth(config), async (request, response, next) => {
@@ -53,12 +53,13 @@ export function createAuthRouter(pool: Pool, config: AppConfig): Router {
   return router;
 }
 
-function cookieOptions(config: AppConfig) {
-  return { httpOnly: true, secure: config.NODE_ENV === 'production', sameSite: 'lax' as const,
+function cookieOptions(config: AppConfig, origin?: string) {
+  const extension = origin === config.AUTH_EXTENSION_ORIGIN && Boolean(config.AUTH_EXTENSION_ORIGIN);
+  return { httpOnly: true, secure: config.NODE_ENV === 'production' || extension, sameSite: extension ? 'none' as const : 'lax' as const,
     path: '/auth', maxAge: config.AUTH_REFRESH_TTL_DAYS * 86_400_000 };
 }
-function sendAuth(response: import('express').Response, result: Awaited<ReturnType<ReturnType<typeof createAuthService>['register']>>, config: AppConfig, status = 200): void {
+function sendAuth(response: import('express').Response, result: Awaited<ReturnType<ReturnType<typeof createAuthService>['register']>>, config: AppConfig, status = 200, origin?: string): void {
   const body = { user: result.user, accessToken: result.accessToken, expiresIn: result.expiresIn };
-  response.cookie(cookieName, result.refreshToken, cookieOptions(config));
+  response.cookie(cookieName, result.refreshToken, cookieOptions(config, origin));
   response.status(status).json(body);
 }

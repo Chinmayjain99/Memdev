@@ -63,6 +63,37 @@ type MemoryMetadataRequest = {
 export type CreateMemoryRequest =
   | (MemoryMetadataRequest & { captureType: 'text'; selectedText: string })
   | (Omit<MemoryMetadataRequest, 'sourceUrl'> & { captureType: 'url'; sourceUrl: string; selectedText?: string | null });
+const nullableTextRequest = (max: number) => z.string().trim().max(max).nullable().optional();
+const nullableNonBlankTextRequest = (max: number) => z.string().trim().min(1).max(max).nullable().optional();
+const httpUrlRequest = z.string().url().refine((value) => {
+  try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }
+}, 'URL must use HTTP or HTTPS');
+const memoryRequestMetadata = {
+  title: nullableNonBlankTextRequest(500), manualNote: nullableTextRequest(20_000),
+  pageTitle: nullableTextRequest(1000), domain: nullableTextRequest(253),
+  tags: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+  topic: nullableTextRequest(200), language: nullableTextRequest(100), isCode: z.boolean().optional(),
+  codeLanguage: nullableTextRequest(100), clientCreatedAt: timestamp.optional(),
+};
+export const createMemoryRequestSchema = z.discriminatedUnion('captureType', [
+  z.strictObject({ ...memoryRequestMetadata, sourceUrl: httpUrlRequest.nullable().optional(), captureType: z.literal('text'), selectedText: z.string().min(1).max(100_000).refine((value) => value.trim().length > 0) }),
+  z.strictObject({ ...memoryRequestMetadata, captureType: z.literal('url'), sourceUrl: httpUrlRequest, selectedText: z.string().min(1).max(100_000).refine((value) => value.trim().length > 0).nullable().optional() }),
+]).superRefine((value, context) => {
+  if (value.codeLanguage && value.isCode !== true) {
+    context.addIssue({ code: 'custom', path: ['codeLanguage'], message: 'Set isCode to true when specifying codeLanguage' });
+  }
+});
+export const updateMemoryRequestSchema = z.strictObject({
+  title: nullableNonBlankTextRequest(500), manualNote: nullableTextRequest(20_000),
+  tags: z.array(z.string().trim().min(1).max(100)).max(100).optional(), topic: nullableTextRequest(200),
+  language: nullableTextRequest(100), pageTitle: nullableTextRequest(1000), domain: nullableTextRequest(253),
+  isCode: z.boolean().optional(), codeLanguage: nullableTextRequest(100),
+}).refine((value) => Object.keys(value).length > 0)
+  .superRefine((value, context) => {
+    if (value.isCode === false && value.codeLanguage != null) {
+      context.addIssue({ code: 'custom', path: ['codeLanguage'], message: 'codeLanguage must be cleared when isCode is false' });
+    }
+  });
 export type UpdateMemoryRequest = {
   title?: string | null; manualNote?: string | null; tags?: string[]; topic?: string | null;
   language?: string | null; pageTitle?: string | null; domain?: string | null; isCode?: boolean; codeLanguage?: string | null;

@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=22.9"
   },
-  "workspaces": ["backend", "shared/contracts", "frontend"],
+  "workspaces": ["backend", "shared/contracts", "frontend", "extension"],
   "scripts": {
     "dev": "npm run dev --workspace @memdev/backend",
     "build": "npm run build --workspace @memdev/backend",
@@ -20,7 +20,12 @@
     "test:frontend": "npm run test --workspace @memdev/frontend",
     "typecheck:frontend": "npm run typecheck --workspace @memdev/frontend",
     "lint:frontend": "npm run lint --workspace @memdev/frontend",
-    "build:frontend": "npm run build --workspace @memdev/frontend"
+    "build:frontend": "npm run build --workspace @memdev/frontend",
+    "dev:extension": "npm run dev --workspace @memdev/extension",
+    "test:extension": "npm run test --workspace @memdev/extension",
+    "typecheck:extension": "npm run typecheck --workspace @memdev/extension",
+    "lint:extension": "npm run lint --workspace @memdev/extension",
+    "build:extension": "npm run build --workspace @memdev/extension"
   },
   "license": "UNLICENSED"
 }

@@ -14,14 +14,15 @@ import { config as defaultConfig } from './config/index.js';
 
 export function createApp(pool: Pool, config: AppConfig = defaultConfig) {
   const app = express();
+  const authOrigins = [config.AUTH_WEB_ORIGIN, config.AUTH_EXTENSION_ORIGIN].filter((origin): origin is string => Boolean(origin));
   app.disable('x-powered-by');
   app.use(helmet());
-  app.use(cors({ origin: config.AUTH_WEB_ORIGIN, credentials: true,
+  app.use(cors({ origin: (origin, callback) => callback(null, origin && authOrigins.includes(origin) ? origin : false), credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'If-Match', 'X-Memdev-Request'],
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
-  app.set('authWebOrigin', config.AUTH_WEB_ORIGIN);
+  app.set('authOrigins', authOrigins);
   app.use('/health', createHealthRouter(pool));
   app.use('/auth', createAuthRouter(pool, config));
   app.use('/memories/search', createSearchRouter(pool, config));

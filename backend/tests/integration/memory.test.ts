@@ -69,7 +69,7 @@ describe('authenticated memory API', () => {
     });
     assert.equal(created.status, 201);
     const memory = created.body.memory;
-    assert.equal(memory.selectedText, 'Useful passage');
+    assert.equal(memory.selectedText, '  Useful passage  ');
     assert.equal(memory.title, 'Note title');
     assert.equal(memory.version, 1);
     assert.equal(memory.revisitCount, 0);

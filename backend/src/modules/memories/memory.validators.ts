@@ -29,13 +29,13 @@ const metadata = {
 const textMemorySchema = z.strictObject({
   ...metadata,
   captureType: z.literal('text'),
-  selectedText: z.string().trim().min(1).max(100_000),
+  selectedText: z.string().min(1).max(100_000).refine((value) => value.trim().length > 0),
 });
 const urlMemorySchema = z.strictObject({
   ...metadata,
   captureType: z.literal('url'),
   sourceUrl: url,
-  selectedText: z.string().trim().min(1).max(100_000).nullable().optional(),
+  selectedText: z.string().min(1).max(100_000).refine((value) => value.trim().length > 0).nullable().optional(),
 });
 
 export const createMemorySchema = z.discriminatedUnion('captureType', [textMemorySchema, urlMemorySchema])

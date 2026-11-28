@@ -1,6 +1,6 @@
 # Offline synchronization protocol
 
-PostgreSQL remains the authoritative persistent store. The future extension may keep a local IndexedDB snapshot and pending mutation queue; this backend phase does not implement IndexedDB, UI, or extension jobs. All three `/sync` endpoints require the normal bearer access token. Ownership always comes from the verified token subject.
+PostgreSQL remains the authoritative persistent store. The Chromium extension keeps a per-user IndexedDB snapshot, tombstones, cursor, and pending mutation queue. Its client implementation and setup are documented in [extension/README.md](../extension/README.md). All three `/sync` endpoints require the normal bearer access token. Ownership always comes from the verified token subject.
 
 ## Bootstrap
 
@@ -35,3 +35,7 @@ Updates and deletes require `baseVersion` to match the current version. A stale 
 ## Limits and boundaries
 
 Pull and bootstrap page limit: 500 maximum. Mutation batch: 25 maximum. JSON body: 100 KiB maximum. Memory field lengths follow the existing Zod schemas. Bootstrap pages are stateless and can reflect concurrent post-boundary state; clients must finish paging before persisting the boundary, then pull and version-reconcile changes after it. No delivery acknowledgments, cursor expiry, history pruning, tombstone cleanup, or automatic data deletion are implemented. Revisit is intentionally excluded from the offline mutation types because client counters cannot be safely merged under retries and concurrent devices.
+
+## Extension client
+
+The extension stores each account in a separate IndexedDB database, checkpoints bootstrap continuation tokens per page, and commits pull cursors atomically with the applied page. Pending mutation IDs and serialized request payloads survive extension restarts. Conflicts remain queued until the user chooses the server copy or retries local intent against the latest version. Transient failures use capped exponential backoff. Blocked-site checks run again before queued data is sent; see [extension implementation and setup](../extension/README.md).

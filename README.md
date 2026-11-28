@@ -4,7 +4,7 @@ MemDev is a developer-focused memory system for intentionally saving useful mate
 
 ## Project status
 
-This repository starts from a clean baseline. Implementation status and verified checks are tracked in [docs/progress.md](docs/progress.md). The current architecture plan is in [docs/architecture.md](docs/architecture.md).
+The repository now contains the authenticated PostgreSQL API, memory/search/sync endpoints, a React dashboard, and a Chromium browser extension with IndexedDB offline storage. Current branch status and actual verification results are tracked in [docs/progress.md](docs/progress.md); architecture and setup are documented below.
 
 ## Development prerequisites
 
@@ -15,7 +15,7 @@ Copy `backend/.env.example` to `backend/.env` and fill in local-only values. Nev
 
 ## Development
 
-Install dependencies with `npm install`, copy `backend/.env.example` to `backend/.env`, and set local PostgreSQL credentials. Start the API with `npm run dev`. See [backend/README.md](backend/README.md) and [docs/development-workflow.md](docs/development-workflow.md) for setup and verification commands.
+Install dependencies with `npm ci`, copy `backend/.env.example` to `backend/.env`, and set local PostgreSQL credentials plus a random `AUTH_JWT_SECRET`. Start the API with `npm run dev`. See [backend/README.md](backend/README.md), [frontend/README.md](frontend/README.md), [extension/README.md](extension/README.md), and [docs/development-workflow.md](docs/development-workflow.md) for setup and verification commands.
 
 ## Privacy and security
 

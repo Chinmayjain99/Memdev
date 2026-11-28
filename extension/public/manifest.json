@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "MemDev Capture",
+  "version": "0.1.0",
+  "description": "Explicitly save selected text and pages to your MemDev library.",
+  "action": { "default_title": "Save to MemDev", "default_popup": "popup.html" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "contextMenus"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
+}

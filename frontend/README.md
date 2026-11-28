@@ -20,4 +20,4 @@ Routes include `/login`, `/register`, `/dashboard`, `/search`, `/memories/:id`, 
 
 ## Scope
 
-Settings only exposes the currently supported logout and logout-all actions. Persistent browser storage, offline queues, extension integration, semantic search, profile editing, and deployment are deferred.
+Settings only exposes the currently supported logout and logout-all actions. The companion browser extension and its IndexedDB sync client are documented in [`extension/README.md`](../extension/README.md). Semantic search, profile editing, and deployment remain deferred.

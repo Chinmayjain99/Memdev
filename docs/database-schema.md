@@ -2,6 +2,8 @@
 
 PostgreSQL is the authoritative persistent store. The initial schema is installed by the ordered TypeScript migration in `backend/src/database/migrations/001_initial_schema.ts`; `node-pg-migrate` records completed versions in `schema_migrations` and runs each migration under an advisory lock and transaction.
 
+The extension also uses a separate per-user IndexedDB database in the browser. It is client-local state and is not part of PostgreSQL migrations or server tables; see [extension storage and sync](../extension/README.md).
+
 Run `npm run db:migrate` from the repository root to apply pending migrations to the configured `DB_NAME`. This command only moves the schema forward. It does not reset data. Tests use the separate database named by `DB_TEST_NAME` (default `memdev_test`); create it once with `createdb memdev_test` before running `npm test`. Tests wrap sample writes in rollback transactions. They never create fixtures in the normal `memdev` database.
 
 The schema requires PostgreSQL 13 or newer. `pg_trgm` must be available to the PostgreSQL server and is installed by the migration with `CREATE EXTENSION IF NOT EXISTS`. UUID generation and full-text search use PostgreSQL built-ins. `pgvector` is not used.
