@@ -10,6 +10,7 @@ describe('dashboard navigation', () => {
 
     await openDashboard();
 
-    expect(createTab).toHaveBeenCalledWith({ url: dashboardUrl });
+    expect(new URL(dashboardUrl).pathname).toBe('/dashboard');
+    expect(createTab).toHaveBeenCalledWith({ url: 'http://localhost:5173/dashboard' });
   });
 });
