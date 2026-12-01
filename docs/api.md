@@ -4,6 +4,10 @@ The portable TypeScript contracts consumed by the web client live in [`shared/co
 
 ## Authentication
 
+## Privacy preferences
+
+Authenticated clients read preferences from `GET /privacy-settings` and replace them with `PUT /privacy-settings`. Preferences are scoped to the verified user ID. New users start with all built-in protection categories enabled and no custom domains. Custom entries are validated hostnames and match only that hostname and its subdomains.
+
 Cookie-authenticated auth actions include `X-Memdev-Request: 1`. The browser also sends its `Origin`; the server validates both and its credentialed CORS policy allows only configured `AUTH_WEB_ORIGIN`. The frontend uses `credentials: "include"`. The refresh token is issued only as the `HttpOnly`, `SameSite=Lax` `memdev_refresh` cookie scoped to `/auth`; it is never included in JSON or readable by browser JavaScript.
 
 | Method and path | Behavior |

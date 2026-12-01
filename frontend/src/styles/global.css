@@ -182,6 +182,18 @@ a:hover {
   font-size: 1.1rem;
   margin: 0 0 16px;
 }
+.privacy-category {
+  display: grid;
+  grid-template-columns: 18px minmax(0,1fr);
+  gap: 10px;
+  align-items: start;
+  margin: 14px 0;
+}
+.privacy-category input { width: 17px; height: 17px; accent-color: #1c624e; }
+.privacy-category span { display: grid; gap: 4px; }
+.privacy-category small { color: #738078; line-height: 1.45; }
+.custom-domain-form { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.custom-domain-form input { flex: 1; min-width: 0; }
 .modal {
   position: relative;
   width: min(100% - 40px, 520px);

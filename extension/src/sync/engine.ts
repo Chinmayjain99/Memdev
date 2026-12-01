@@ -3,7 +3,7 @@ import {
   applyBootstrapPage, applyChanges, applyMutationResult, beginSync, getBootstrapState, getCursor,
   hasCompletedBootstrap, listAllLocalRecords, listQueue, markMutationBlocked, PendingMutation, requeueMutation, scheduleRetry,
 } from '../storage/database';
-import { bootstrap, currentUser, getBlockedDomains, pullChanges, pushMutations, ExtensionApiError } from '../services/api';
+import { bootstrap, currentUser, getPrivacySettings, pullChanges, pushMutations, ExtensionApiError } from '../services/api';
 
 export type SyncSummary = { bootstrapped: number; pulled: number; pushed: number; moreWork: boolean };
 let activeSync: Promise<SyncSummary> | null = null;
@@ -45,13 +45,13 @@ async function runSync(ownerId: string): Promise<SyncSummary> {
   for (let batchIndex = 0; batchIndex < 10; batchIndex += 1) {
     const allRecords = await listAllLocalRecords(ownerId);
     const recordsById = new Map(allRecords.map((record) => [record.id, record]));
-    const domains = await getBlockedDomains();
+    const privacySettings = await getPrivacySettings(ownerId);
     for (const entry of await listQueue(ownerId)) {
       if (entry.state !== 'blocked') continue;
       const record = recordsById.get(entry.mutation.memoryId);
       const sourceUrl = entry.mutation.operation === 'create' ? entry.mutation.memory.sourceUrl : record?.payload.sourceUrl;
       const knownUrl = sourceUrl ?? (record?.remote?.domain ? `https://${record.remote.domain}` : null);
-      if (knownUrl && checkCaptureUrl(knownUrl, domains).allowed) await requeueMutation(ownerId, entry.mutation.mutationId);
+      if (knownUrl && checkCaptureUrl(knownUrl, privacySettings).allowed) await requeueMutation(ownerId, entry.mutation.mutationId);
     }
     const eligible = await beginSync(ownerId, Date.now());
     if (eligible.length === 0) break;
@@ -61,7 +61,7 @@ async function runSync(ownerId: string): Promise<SyncSummary> {
       const sourceUrl = entry.mutation.operation === 'create' ? entry.mutation.memory.sourceUrl : record?.payload.sourceUrl;
       const knownUrl = sourceUrl ?? (record?.remote?.domain ? `https://${record.remote.domain}` : null);
       if (!knownUrl) await markMutationBlocked(ownerId, entry.mutation.mutationId, 'The original page URL is unavailable, so the sensitive-site policy cannot be checked.');
-      else if (!checkCaptureUrl(knownUrl, domains).allowed) await markMutationBlocked(ownerId, entry.mutation.mutationId);
+      else if (!checkCaptureUrl(knownUrl, privacySettings).allowed) await markMutationBlocked(ownerId, entry.mutation.mutationId);
       else sendable.push(entry);
     }
     if (sendable.length === 0) continue;

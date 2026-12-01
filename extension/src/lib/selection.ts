@@ -36,6 +36,22 @@ export function extractReadableSelection(selection: Selection | null): string {
   return selectedRanges.join('\n\n');
 }
 
+const sensitiveFormTerms = /bank(?:ing| account)?|credit card|payment|tax id|social security|\bssn\b|passport|government benefit|job application|employment application|resume|curriculum vitae|admission application/i;
+const sensitiveFieldTerms = /(?:^|[_-])(ssn|social_security|tax_id|credit_card|card_number|bank_account|routing_number|passport|resume|application)(?:$|[_-])/i;
+
+export function hasSensitiveFormContext(documentRoot: Document): boolean {
+  return [...documentRoot.forms].some((form) => {
+    if (form.querySelector('input[type="password"]')) return true;
+    const fields = [...form.querySelectorAll('input, select, textarea')];
+    if (fields.some((field) => {
+      const name = field.getAttribute('name') ?? '';
+      const autocomplete = field.getAttribute('autocomplete') ?? '';
+      return sensitiveFieldTerms.test(name) || /cc-|bday|transaction-amount|transaction-currency/i.test(autocomplete);
+    })) return true;
+    return sensitiveFormTerms.test(`${form.getAttribute('action') ?? ''} ${form.innerText ?? form.textContent ?? ''}`.slice(0, 4000));
+  });
+}
+
 function appendText(node: Node, output: string[]): void {
   if (node.nodeType === Node.TEXT_NODE) {
     output.push(node.nodeValue ?? '');

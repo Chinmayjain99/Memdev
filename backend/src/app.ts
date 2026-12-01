@@ -10,6 +10,7 @@ import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createMemoryRouter } from './modules/memories/memory.routes.js';
 import { createSearchRouter } from './modules/search/search.routes.js';
 import { createSyncRouter } from './modules/sync/sync.routes.js';
+import { createPrivacyRouter } from './modules/privacy/privacy.routes.js';
 import { config as defaultConfig } from './config/index.js';
 
 export function createApp(pool: Pool, config: AppConfig = defaultConfig) {
@@ -19,7 +20,7 @@ export function createApp(pool: Pool, config: AppConfig = defaultConfig) {
   app.use(helmet());
   app.use(cors({ origin: (origin, callback) => callback(null, origin && authOrigins.includes(origin) ? origin : false), credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'If-Match', 'X-Memdev-Request'],
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] }));
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
   app.set('authOrigins', authOrigins);
@@ -28,6 +29,7 @@ export function createApp(pool: Pool, config: AppConfig = defaultConfig) {
   app.use('/memories/search', createSearchRouter(pool, config));
   app.use('/memories', createMemoryRouter(pool, config));
   app.use('/sync', createSyncRouter(pool, config));
+  app.use('/privacy-settings', createPrivacyRouter(pool, config));
   app.use(notFound);
   app.use(errorHandler);
   return app;

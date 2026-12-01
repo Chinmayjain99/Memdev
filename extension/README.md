@@ -1,6 +1,6 @@
 # MemDev browser extension
 
-The extension is a Chrome/Chromium Manifest V3 React + TypeScript app. It reuses the existing `@memdev/contracts` workspace and backend Sync API. IndexedDB is the durable local store; `chrome.storage.local` holds only the API origin and additional blocked domains. Passwords are used only for the active sign-in request, refresh credentials stay in the API's HttpOnly cookie, and access tokens remain in the service worker's memory.
+The extension is a Chrome/Chromium Manifest V3 React + TypeScript app. It reuses the existing `@memdev/contracts` workspace and backend Sync API. IndexedDB is the durable local store; `chrome.storage.local` holds the API origin, the last verified account ID for offline queue ownership, and a per-user cache of privacy settings. Passwords are used only for the active sign-in request, refresh credentials stay in the API's HttpOnly cookie, and access tokens remain in the service worker's memory.
 
 ## Build and load locally
 
@@ -19,7 +19,7 @@ The popup stays a compact quick-action interface. Its **Open Dashboard** action 
 
 - Click the extension button and choose **Selected text** or **Current page**. A browser context-menu item can open the selected-text review screen too. The user reviews the selection, source URL, title, note, and comma-separated tags before saving.
 - Page title, URL, hostname, and capture time come from the active tab and the on-demand content script. The script is injected only after the user starts selected-text capture; it reads the current selection and title and does not scrape, monitor, or store page contents by itself.
-- Browser-internal and non-HTTP(S) pages, credential-bearing URLs, and built-in financial/payment domains are blocked. Users can add blocked domains. A domain rule also covers its subdomains.
+- Banking, investment, payment, AI, selected government, application-host, and sensitive-form-context protections default on. Users can toggle categories and maintain custom blocked hostnames in dashboard Settings; domain rules match only exact hosts and subdomains. Local/private hosts, non-HTTP(S) pages, and credential-bearing URLs remain unsupported.
 - Domain rules cannot identify every sensitive site, path, account state, or sensitive query parameter. Review content before saving and add private domains to the policy. Blocked queue items remain local and are not sent.
 - The extension requests `activeTab`, `scripting`, `storage`, `alarms`, and `contextMenus`. API host access is optional and requested for the configured origin only. It does not request browsing history, broad page access at install time, or keystrokes.
 
@@ -31,7 +31,7 @@ The sync worker resumes paginated bootstrap using the saved page token. It appli
 
 Queued create/update/delete payloads use the shared wire types. Pushes are limited to 25 distinct memories per request, preserve mutation IDs across retries, process each returned item independently, and retain conflicts for an explicit **Use server copy** or **Retry my change** choice. Transient network, rate-limit, and server failures use exponential retry capped at one hour. A one-minute alarm resumes due work after service-worker restarts. The worker serializes sync runs in process; the backend's per-user idempotency keys make a retry after an interrupted request safe.
 
-Before capture, before local queue writes, and before every push, the extension checks the current URL against its sensitive-site policy. If a queued item's source URL cannot be established, the extension blocks transmission. Changing the policy and selecting **Sync now** rechecks blocked queue items. A blocked item can be removed locally with its queued changes without sending it.
+Before reading selected text, before local queue writes, and before every push, the extension checks the current URL against the authenticated user's privacy settings. The settings cache is namespaced by verified account ID; when settings cannot be fetched, built-in categories are conservatively enabled and cached custom domains remain active. If a queued item's source URL cannot be established, the extension blocks transmission. Changing the policy and selecting **Sync now** rechecks blocked queue items. A blocked item can be removed locally with its queued changes without sending it. Form context checks are best-effort and inspect form labels, field names, and autocomplete metadata without reading entered values; they cannot detect every sensitive form.
 
 ## Authentication and dashboard compatibility
 

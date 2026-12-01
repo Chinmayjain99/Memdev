@@ -1,9 +1,10 @@
 import {
   authResponseSchema, createMemoryRequestSchema, syncBootstrapResponseSchema,
   syncChangesResponseSchema, syncMutationsResponseSchema, type AuthResponse,
-  type CreateMemoryRequest, type PublicUser, type SyncMutation, type SyncMutationsResponse,
+  privacySettingsSchema, type CreateMemoryRequest, type PrivacySettings,
+  type PublicUser, type SyncMutation, type SyncMutationsResponse,
 } from '@memdev/contracts';
-import { defaultBlockedSiteList } from '../lib/blocked-sites';
+import { conservativePrivacySettings, normalizeDomain } from '../lib/blocked-sites';
 
 export class ExtensionApiError extends Error {
   constructor(readonly status: number, message: string, readonly code = 'REQUEST_FAILED') { super(message); }
@@ -12,12 +13,14 @@ export class ExtensionApiError extends Error {
 const defaultApiBaseUrl = import.meta.env.VITE_MEMDEV_API_BASE_URL ?? 'http://localhost:4000';
 let accessToken: string | null = null;
 let refreshPromise: Promise<PublicUser> | null = null;
+let accessUser: PublicUser | null = null;
+const cachedUserKey = 'verifiedUserId';
+const privacyCacheKey = 'privacySettingsCache';
 
-async function settings(): Promise<{ apiBaseUrl: string; blockedDomains: string[] }> {
-  const saved = await chrome.storage.local.get(['apiBaseUrl', 'blockedDomains']);
+async function settings(): Promise<{ apiBaseUrl: string }> {
+  const saved = await chrome.storage.local.get('apiBaseUrl');
   const base = typeof saved.apiBaseUrl === 'string' ? saved.apiBaseUrl : defaultApiBaseUrl;
-  const blockedDomains = Array.isArray(saved.blockedDomains) ? saved.blockedDomains.filter((item): item is string => typeof item === 'string') : [];
-  return { apiBaseUrl: validateApiBaseUrl(base).origin, blockedDomains };
+  return { apiBaseUrl: validateApiBaseUrl(base).origin };
 }
 
 export async function getApiBaseUrl(): Promise<string> { return (await settings()).apiBaseUrl; }
@@ -45,16 +48,6 @@ export async function saveApiBaseUrl(value: string): Promise<void> {
   const granted = await chrome.permissions.request({ origins: [originPattern] });
   if (!granted) throw new Error('MemDev needs permission to contact this API origin.');
   await chrome.storage.local.set({ apiBaseUrl: url.origin });
-}
-
-export async function getBlockedDomains(): Promise<string[]> {
-  const saved = await chrome.storage.local.get('blockedDomains');
-  return Array.isArray(saved.blockedDomains)
-    ? saved.blockedDomains.filter((item): item is string => typeof item === 'string')
-    : defaultBlockedSiteList();
-}
-export async function saveBlockedDomains(blockedDomains: string[]): Promise<void> {
-  await chrome.storage.local.set({ blockedDomains: [...new Set(blockedDomains)] });
 }
 
 async function request<T>(path: string, options: { method?: string; body?: unknown; authenticated?: boolean; retryAuth?: boolean } = {}): Promise<T> {
@@ -91,10 +84,12 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
 async function refreshSession(): Promise<PublicUser> {
   if (!refreshPromise) {
     refreshPromise = request<AuthResponse>('/auth/refresh', { method: 'POST', authenticated: false, retryAuth: false })
-      .then((raw) => {
+      .then(async (raw) => {
         const parsed = authResponseSchema.safeParse(raw);
         if (!parsed.success) throw new ExtensionApiError(502, 'The API returned an invalid sign-in response.');
         accessToken = parsed.data.accessToken;
+        accessUser = parsed.data.user;
+        await rememberUser(parsed.data.user);
         return parsed.data.user;
       }).finally(() => { refreshPromise = null; });
   }
@@ -109,19 +104,80 @@ export async function signIn(email: string, password: string, register = false, 
   const parsed = authResponseSchema.safeParse(raw);
   if (!parsed.success) throw new ExtensionApiError(502, 'The API returned an invalid sign-in response.');
   accessToken = parsed.data.accessToken;
+  accessUser = parsed.data.user;
+  await rememberUser(accessUser);
   return parsed.data.user;
 }
 
 export async function currentUser(): Promise<PublicUser> {
-  if (!accessToken) await refreshSession();
-  const raw = await request<{ user: PublicUser }>('/auth/me');
-  if (!raw?.user?.id) throw new ExtensionApiError(502, 'The API returned invalid account details.');
-  return raw.user;
+  if (accessToken && accessUser) return accessUser;
+  try {
+    if (!accessToken) await refreshSession();
+    if (accessUser) return accessUser;
+    const raw = await request<{ user: PublicUser }>('/auth/me');
+    if (!raw?.user?.id) throw new ExtensionApiError(502, 'The API returned invalid account details.');
+    accessUser = raw.user;
+    return raw.user;
+  } catch (error) {
+    if (error instanceof ExtensionApiError && error.status === 0) {
+      const saved = await chrome.storage.local.get(cachedUserKey);
+      if (typeof saved[cachedUserKey] === 'string') return { id: saved[cachedUserKey] as string, email: null, displayName: null };
+    }
+    throw error;
+  }
 }
 
 export async function signOut(): Promise<void> {
   try { await request<void>('/auth/logout', { method: 'POST', authenticated: false, retryAuth: false }); }
-  finally { accessToken = null; }
+  finally {
+    accessToken = null; accessUser = null;
+    await chrome.storage.local.remove([cachedUserKey, privacyCacheKey]);
+  }
+}
+
+export async function getPrivacySettings(ownerId: string): Promise<PrivacySettings> {
+  try {
+    const raw = await request<unknown>('/privacy-settings');
+    const parsed = privacySettingsSchema.safeParse(raw);
+    if (!parsed.success) throw new ExtensionApiError(502, 'The API returned invalid privacy settings.');
+    const settings = await migrateLegacyDomains(ownerId, parsed.data);
+    await chrome.storage.local.set({ [privacyCacheKey]: { ownerId, settings, fetchedAt: Date.now() } });
+    return settings;
+  } catch (error) {
+    const saved = await chrome.storage.local.get(privacyCacheKey);
+    const cached = saved[privacyCacheKey] as { ownerId?: string; settings?: unknown } | undefined;
+    const legacy = await chrome.storage.local.get('blockedDomains');
+    const legacyDomains = Array.isArray(legacy.blockedDomains)
+      ? legacy.blockedDomains.filter((domain): domain is string => typeof domain === 'string')
+        .map(normalizeDomain).filter((domain): domain is string => domain !== null)
+      : [];
+    if (cached?.ownerId === ownerId) {
+      const parsed = privacySettingsSchema.safeParse(cached.settings);
+      if (parsed.success) return conservativePrivacySettings(parsed.data, legacyDomains);
+    }
+    if (error instanceof ExtensionApiError && error.status !== 0 && error.status < 500) throw error;
+    return conservativePrivacySettings(undefined, legacyDomains);
+  }
+}
+
+async function migrateLegacyDomains(ownerId: string, settings: PrivacySettings): Promise<PrivacySettings> {
+  const legacy = await chrome.storage.local.get(['blockedDomains', 'privacySettingsLegacyMergedFor']);
+  if (legacy.privacySettingsLegacyMergedFor === ownerId || !Array.isArray(legacy.blockedDomains)) return settings;
+  const domains = legacy.blockedDomains.filter((domain): domain is string => typeof domain === 'string')
+    .map(normalizeDomain).filter((domain): domain is string => domain !== null);
+  const merged = { ...settings, customBlockedDomains: [...new Set([...settings.customBlockedDomains, ...domains])] };
+  if (domains.length) {
+    const saved = await request<unknown>('/privacy-settings', { method: 'PUT', body: merged });
+    const parsed = privacySettingsSchema.safeParse(saved);
+    if (!parsed.success) throw new ExtensionApiError(502, 'The API returned invalid privacy settings.');
+  }
+  await chrome.storage.local.remove('blockedDomains');
+  await chrome.storage.local.set({ privacySettingsLegacyMergedFor: ownerId });
+  return merged;
+}
+
+async function rememberUser(user: PublicUser): Promise<void> {
+  try { await chrome.storage.local.set({ [cachedUserKey]: user.id }); } catch { /* Offline identity is an optional cache. */ }
 }
 
 export async function bootstrap(pageToken?: string) {

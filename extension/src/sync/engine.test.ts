@@ -1,13 +1,13 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Memory } from '@memdev/contracts';
+import { defaultPrivacySettings, type Memory } from '@memdev/contracts';
 
 vi.mock('../services/api', () => ({
-  bootstrap: vi.fn(), currentUser: vi.fn(), getBlockedDomains: vi.fn(), pullChanges: vi.fn(), pushMutations: vi.fn(),
+  bootstrap: vi.fn(), currentUser: vi.fn(), getPrivacySettings: vi.fn(), pullChanges: vi.fn(), pushMutations: vi.fn(),
   ExtensionApiError: class ExtensionApiError extends Error { constructor(readonly status: number, message: string) { super(message); } },
 }));
 
-import { bootstrap, currentUser, getBlockedDomains, pullChanges, pushMutations, ExtensionApiError } from '../services/api';
+import { bootstrap, currentUser, getPrivacySettings, pullChanges, pushMutations, ExtensionApiError } from '../services/api';
 import { getCursor, listQueue, saveCapture } from '../storage/database';
 import { syncNow } from './engine';
 
@@ -25,7 +25,7 @@ function memory(id: string, version = 1): Memory {
 beforeEach(() => {
   owner = crypto.randomUUID();
   vi.mocked(currentUser).mockResolvedValue({ id: owner, email: 'person@example.com', displayName: null });
-  vi.mocked(getBlockedDomains).mockResolvedValue([]);
+  vi.mocked(getPrivacySettings).mockResolvedValue(defaultPrivacySettings);
   vi.mocked(bootstrap).mockResolvedValue(blankPage);
   vi.mocked(pullChanges).mockResolvedValue(blankChanges);
   vi.mocked(pushMutations).mockResolvedValue({ results: [] });
@@ -44,6 +44,13 @@ describe('offline sync engine', () => {
 
   it('blocks a queued sensitive-site capture before it reaches the sync API', async () => {
     await saveCapture(owner, { captureType: 'url', sourceUrl: 'https://secure.chase.com/login' });
+    await syncNow(owner);
+    expect(pushMutations).not.toHaveBeenCalled();
+    expect((await listQueue(owner))[0]?.state).toBe('blocked');
+  });
+
+  it('applies the AI protection category before transmitting queued memories', async () => {
+    await saveCapture(owner, { captureType: 'text', selectedText: 'private prompt', sourceUrl: 'https://chatgpt.com/' });
     await syncNow(owner);
     expect(pushMutations).not.toHaveBeenCalled();
     expect((await listQueue(owner))[0]?.state).toBe('blocked');

@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { CreateMemoryRequest, Memory, PublicUser } from '@memdev/contracts';
+import { defaultPrivacySettings, privacyCategoryDefinitions, type CreateMemoryRequest, type Memory, type PrivacySettings, type PublicUser } from '@memdev/contracts';
 import { makeCaptureDraft, parseTags, saveCaptureAndClearSelection, type PageContext } from './lib/capture';
-import { defaultBlockedSiteList, normalizeDomain } from './lib/blocked-sites';
-import { saveApiBaseUrl, saveBlockedDomains } from './services/api';
+import { saveApiBaseUrl } from './services/api';
 import './popup.css';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
 type LocalQueueItem = { mutation: { mutationId: string; memoryId: string }; state: string; error?: string };
-type State = { user: PublicUser | null; memories: (Memory & { localState: string })[]; queue: LocalQueueItem[]; blockedDomains: string[]; apiBaseUrl: string };
+type State = { user: PublicUser | null; memories: (Memory & { localState: string })[]; queue: LocalQueueItem[]; apiBaseUrl: string; privacySettings: PrivacySettings; blockedSite: { domain: string; category?: string } | null };
 type Draft = { context: PageContext; captureType: 'text' | 'url' };
-const initialState: State = { user: null, memories: [], queue: [], blockedDomains: defaultBlockedSiteList(), apiBaseUrl: 'http://localhost:4000' };
+const initialState: State = { user: null, memories: [], queue: [], apiBaseUrl: 'http://localhost:4000', privacySettings: defaultPrivacySettings, blockedSite: null };
 
 async function send<T>(type: string, values: Record<string, unknown> = {}): Promise<T> {
   const reply = await chrome.runtime.sendMessage({ type, ...values }) as Envelope<T>;
@@ -29,7 +28,6 @@ function App() {
   const [displayName, setDisplayName] = useState('');
   const [register, setRegister] = useState(false);
   const [apiUrl, setApiUrl] = useState(state.apiBaseUrl);
-  const [blockedInput, setBlockedInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -38,15 +36,16 @@ function App() {
     const next = await send<State>('GET_STATE');
     setState(next);
     setApiUrl(next.apiBaseUrl);
-    setBlockedInput(next.blockedDomains.join(', '));
   }
 
   useEffect(() => {
     void (async () => {
       try {
         await reload();
-        const pending = await send<{ context: PageContext; payload: CreateMemoryRequest } | null>('GET_PENDING_CAPTURE');
-        if (pending) {
+        const pending = await send<{ context?: PageContext; payload?: CreateMemoryRequest; blockedSite?: { domain: string; category?: string; reason?: string }; error?: string } | null>('GET_PENDING_CAPTURE');
+        if (pending?.error) setError(pending.error);
+        if (pending?.blockedSite) setError(pending.blockedSite.reason ?? blockedMessage(pending.blockedSite.domain));
+        if (pending?.context && pending.payload) {
           setDraft({ context: pending.context, captureType: 'text' });
           setTitle(pending.payload.title ?? '');
           setNote(pending.payload.manualNote ?? '');
@@ -70,7 +69,7 @@ function App() {
 
   async function save() {
     if (!draft) return;
-    const payload = makeCaptureDraft(draft.context, { captureType: draft.captureType, title, manualNote: note, tags: parseTags(tags) }, state.blockedDomains);
+    const payload = makeCaptureDraft(draft.context, { captureType: draft.captureType, title, manualNote: note, tags: parseTags(tags) }, state.privacySettings);
     await saveCaptureAndClearSelection(draft.captureType, draft.context.sourceTabId,
       () => send('SAVE_CAPTURE', { payload }),
       (tabId) => send('CLEAR_SELECTION', { tabId }));
@@ -149,24 +148,27 @@ function App() {
       </section>
     </>}
 
+    {state.blockedSite && <div className="feedback error" role="status">{blockedMessage(state.blockedSite.domain)}</div>}
+
     <details className="settings"><summary>Connection and privacy settings</summary>
       <label>API origin <input value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} placeholder="https://api.example.com" /></label>
       <button className="secondary full" disabled={busy} onClick={() => void act(async () => { await saveApiBaseUrl(apiUrl); setNotice('API origin saved.'); await reload(); })}>Save API origin</button>
-      <label>Additional blocked domains <textarea rows={3} value={blockedInput} onChange={(event) => setBlockedInput(event.target.value)} /></label>
-      <p className="fine-print">Built-in financial and payment domains stay blocked. Added domains block that host and subdomains. Domain rules cannot detect every sensitive page, account, or path; review captures before saving.</p>
-      <button className="secondary full" disabled={busy} onClick={() => void act(async () => {
-        const values = [...new Set(blockedInput.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean))];
-        const normalized = values.map(normalizeDomain);
-        if (normalized.some((domain) => domain === null)) throw new Error('Enter plain domain names such as private.example.com.');
-        const domains = normalized.filter((domain): domain is string => domain !== null);
-        await saveBlockedDomains(domains); await reload(); setNotice('Blocked-domain policy saved.');
-      })}>Save blocked domains</button>
+      <h3>Active privacy rules</h3>
+      {privacyCategoryDefinitions.filter((category) => state.privacySettings.enabledCategories.includes(category.id))
+        .map((category) => <p className="fine-print" key={category.id}><strong>{category.label}</strong>: {category.domains.join(', ')}</p>)}
+      {state.privacySettings.customBlockedDomains.map((domain) => <p className="fine-print" key={domain}>Custom: {domain}</p>)}
+      <p className="fine-print">A protected domain also covers its subdomains. Some form context may be blocked when detected; this check cannot identify every sensitive form. Manage categories and custom domains in the dashboard.</p>
+      <button className="secondary full" disabled={busy} onClick={() => void act(async () => { await send('OPEN_DASHBOARD'); })}>Manage privacy settings</button>
     </details>
 
     {error && <div className="feedback error" role="alert">{error}</div>}
     {notice && <div className="feedback success" role="status">{notice}</div>}
     <footer>Selected content is captured only after you ask and confirm.</footer>
   </main>;
+}
+
+function blockedMessage(domain: string): string {
+  return `Capture is disabled on this site by your privacy settings. Blocked domain: ${domain}.`;
 }
 
 function message(error: unknown): string { return error instanceof Error ? error.message : 'MemDev could not complete that action.'; }

@@ -10,6 +10,8 @@ The schema requires PostgreSQL 13 or newer. `pg_trgm` must be available to the P
 
 ## Tables
 
+Migration `005_privacy_settings` adds per-user `privacy_settings` rows. The row stores enabled protection category identifiers, custom blocked hostnames, and its update timestamp. Rows are deleted with their owning user; existing users receive protective defaults when settings are first requested.
+
 | Table | Purpose and important columns |
 | --- | --- |
 | `users` | UUID identity, optional email and display name, nullable bcrypt `password_hash`, and server-managed creation/update timestamps. Email is unique case-insensitively when present. |

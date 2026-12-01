@@ -1,4 +1,4 @@
-import { createMemoryRequestSchema, type CreateMemoryRequest } from '@memdev/contracts';
+import { createMemoryRequestSchema, type CreateMemoryRequest, type PrivacySettings } from '@memdev/contracts';
 import { checkCaptureUrl } from './blocked-sites';
 
 export type PageContext = { url: string; title: string; selectedText: string; capturedAt: string; sourceTabId?: number };
@@ -6,8 +6,8 @@ export type CaptureDraft = CreateMemoryRequest;
 
 export function makeCaptureDraft(context: PageContext, input: {
   captureType: 'text' | 'url'; title?: string; manualNote?: string; tags?: string[];
-}, blockedDomains: string[] = []): CaptureDraft {
-  const checked = checkCaptureUrl(context.url, blockedDomains);
+}, privacySettings?: PrivacySettings): CaptureDraft {
+  const checked = checkCaptureUrl(context.url, privacySettings);
   if (!checked.allowed) throw new Error(checked.reason === 'blocked_domain' ? 'This site is blocked by your sensitive-site policy.' : 'This page URL is not supported.');
   const metadata = {
     ...(input.title?.trim() ? { title: input.title.trim() } : {}),

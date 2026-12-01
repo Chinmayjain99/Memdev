@@ -13,4 +13,5 @@ await import('./integration/auth.test.js');
 await import('./integration/memory.test.js');
 await import('./integration/search.test.js');
 await import('./integration/sync.test.js');
+await import('./integration/privacy.test.js');
 after(closeTestDatabase);

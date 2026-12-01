@@ -29,6 +29,37 @@ export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;
 export type AuthRequest = { email: string; password: string };
 export type RegisterRequest = AuthRequest & { displayName?: string };
 
+export const privacyCategorySchema = z.enum([
+  'banking', 'investments', 'payments', 'ai_platforms', 'government', 'applications', 'sensitive_forms',
+]);
+export type PrivacyCategory = z.infer<typeof privacyCategorySchema>;
+const blockedDomainSchema = z.string().trim().toLowerCase().max(253)
+  .regex(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/);
+export const privacySettingsSchema = z.object({
+  enabledCategories: z.array(privacyCategorySchema).max(7),
+  customBlockedDomains: z.array(blockedDomainSchema).max(200),
+});
+export type PrivacySettings = z.infer<typeof privacySettingsSchema>;
+export const defaultPrivacySettings: PrivacySettings = {
+  enabledCategories: [...privacyCategorySchema.options],
+  customBlockedDomains: [],
+};
+export const privacyCategoryDefinitions: { id: PrivacyCategory; label: string; description: string; domains: string[] }[] = [
+  { id: 'banking', label: 'Banking and financial accounts', description: 'Bank and credit account sites.',
+    domains: ['bankofamerica.com', 'capitalone.com', 'chase.com', 'citi.com', 'discover.com', 'wellsfargo.com', 'americanexpress.com'] },
+  { id: 'investments', label: 'Trading and investments', description: 'Brokerage and investment account sites.',
+    domains: ['fidelity.com', 'schwab.com', 'vanguard.com', 'robinhood.com', 'etrade.com', 'interactivebrokers.com'] },
+  { id: 'payments', label: 'Payments and transactions', description: 'Payment services and transaction pages.',
+    domains: ['paypal.com', 'venmo.com', 'cash.app', 'stripe.com'] },
+  { id: 'ai_platforms', label: 'AI platforms', description: 'AI chat platforms where private prompts may be entered.',
+    domains: ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'copilot.microsoft.com'] },
+  { id: 'government', label: 'Government and personal records', description: 'Selected government and identity portals.',
+    domains: ['irs.gov', 'ssa.gov', 'login.gov', 'my.gov.uk', 'service.gov.uk', 'canada.ca'] },
+  { id: 'applications', label: 'Recruitment and applications', description: 'Common hosted job and admissions application forms.',
+    domains: ['myworkdayjobs.com', 'boards.greenhouse.io', 'jobs.lever.co', 'jobs.smartrecruiters.com'] },
+  { id: 'sensitive_forms', label: 'Sensitive form context', description: 'Best-effort detection for visible financial, identity, job, and admissions forms.', domains: [] },
+];
+
 export const captureTypeSchema = z.enum(['text', 'url']);
 export type CaptureType = z.infer<typeof captureTypeSchema>;
 

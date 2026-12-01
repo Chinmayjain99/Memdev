@@ -1,31 +1,45 @@
-const defaultBlockedDomains = [
-  'bankofamerica.com', 'capitalone.com', 'chase.com', 'citi.com', 'discover.com',
-  'paypal.com', 'venmo.com', 'wellsfargo.com', 'americanexpress.com', 'cash.app', 'stripe.com',
-];
+import {
+  defaultPrivacySettings, privacyCategoryDefinitions, type PrivacyCategory, type PrivacySettings,
+} from '@memdev/contracts';
 
 export type BlockedReason = 'unsupported_scheme' | 'blocked_domain' | 'invalid_url';
-export type UrlCheck = { allowed: true; url: URL } | { allowed: false; reason: BlockedReason };
+export type UrlCheck = { allowed: true; url: URL } | {
+  allowed: false; reason: BlockedReason; domain: string; category?: PrivacyCategory;
+};
 
 export function normalizeDomain(value: string): string | null {
   const candidate = value.trim().toLowerCase().replace(/^\.+|\.+$/g, '');
-  if (!candidate || candidate.length > 253 || candidate.includes('/') || candidate.includes(':')) return null;
-  try { return new URL(`https://${candidate}`).hostname === candidate ? candidate : null; }
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/i.test(candidate)) return null;
+  try { return new URL(`https://${candidate}`).hostname === candidate && candidate.includes('.') ? candidate : null; }
   catch { return null; }
 }
 
-export function checkCaptureUrl(value: string, extraBlockedDomains: string[] = []): UrlCheck {
+export function checkCaptureUrl(value: string, settings: PrivacySettings = defaultPrivacySettings): UrlCheck {
   let url: URL;
-  try { url = new URL(value); } catch { return { allowed: false, reason: 'invalid_url' }; }
+  try { url = new URL(value); } catch { return { allowed: false, reason: 'invalid_url', domain: value }; }
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) {
-    return { allowed: false, reason: 'unsupported_scheme' };
+    return { allowed: false, reason: 'unsupported_scheme', domain: url.hostname || value };
   }
-  if (isPrivateOrLocalHost(url.hostname)) return { allowed: false, reason: 'blocked_domain' };
-  const blocked = [...defaultBlockedDomains, ...extraBlockedDomains]
-    .map(normalizeDomain).filter((domain): domain is string => domain !== null);
-  if (blocked.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`))) {
-    return { allowed: false, reason: 'blocked_domain' };
+  if (isPrivateOrLocalHost(url.hostname)) return { allowed: false, reason: 'blocked_domain', domain: url.hostname };
+  for (const category of privacyCategoryDefinitions) {
+    if (!settings.enabledCategories.includes(category.id)) continue;
+    const domain = category.domains.find((candidate) => matchesDomain(url.hostname, candidate));
+    if (domain) return { allowed: false, reason: 'blocked_domain', domain: url.hostname, category: category.id };
   }
+  const customDomain = settings.customBlockedDomains.find((domain) => matchesDomain(url.hostname, domain));
+  if (customDomain) return { allowed: false, reason: 'blocked_domain', domain: url.hostname };
   return { allowed: true, url };
+}
+
+export function matchesDomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
+export function conservativePrivacySettings(cached?: PrivacySettings, additionalDomains: string[] = []): PrivacySettings {
+  return {
+    enabledCategories: [...new Set([...defaultPrivacySettings.enabledCategories, ...(cached?.enabledCategories ?? [])])],
+    customBlockedDomains: [...new Set([...(cached?.customBlockedDomains ?? []), ...additionalDomains])],
+  };
 }
 
 function isPrivateOrLocalHost(hostname: string): boolean {
@@ -41,4 +55,6 @@ function isPrivateOrLocalHost(hostname: string): boolean {
   return host.includes(':') && (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host));
 }
 
-export function defaultBlockedSiteList(): string[] { return [...defaultBlockedDomains]; }
+export function defaultBlockedSiteList(): string[] {
+  return privacyCategoryDefinitions.flatMap((category) => category.domains);
+}

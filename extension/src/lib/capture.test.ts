@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkCaptureUrl } from './blocked-sites';
 import { makeCaptureDraft, parseTags, saveCaptureAndClearSelection } from './capture';
-import { extractReadableSelection } from './selection';
+import { extractReadableSelection, hasSensitiveFormContext } from './selection';
+import { defaultPrivacySettings } from '@memdev/contracts';
 
 function selectFixture(markup: string): string {
   document.body.innerHTML = markup;
@@ -29,7 +30,8 @@ describe('explicit capture validation', () => {
     expect(checkCaptureUrl('https://user:pass@example.com').allowed).toBe(false);
     expect(checkCaptureUrl('https://login.chase.com/path')).toMatchObject({ allowed: false, reason: 'blocked_domain' });
     expect(checkCaptureUrl('https://chase.com.attacker.test').allowed).toBe(true);
-    expect(checkCaptureUrl('https://private.example.test', ['example.test'])).toMatchObject({ allowed: false, reason: 'blocked_domain' });
+    expect(checkCaptureUrl('https://private.example.test', { ...defaultPrivacySettings, customBlockedDomains: ['example.test'] }))
+      .toMatchObject({ allowed: false, reason: 'blocked_domain', domain: 'private.example.test' });
   });
 
   it('deduplicates tags without changing their order', () => {
@@ -72,5 +74,12 @@ describe('explicit capture validation', () => {
     const clearSelection = vi.fn().mockResolvedValue(undefined);
     await saveCaptureAndClearSelection('url', 7, async () => undefined, clearSelection);
     expect(clearSelection).not.toHaveBeenCalled();
+  });
+
+  it('conservatively detects sensitive application context without reading form values', () => {
+    document.body.innerHTML = '<form action="/job-application"><label>Resume upload<input name="resume" value="private value"></label></form>';
+    expect(hasSensitiveFormContext(document)).toBe(true);
+    document.body.innerHTML = '<form><label>Search<input name="query" value="private value"></label></form>';
+    expect(hasSensitiveFormContext(document)).toBe(false);
   });
 });

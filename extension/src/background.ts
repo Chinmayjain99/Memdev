@@ -1,6 +1,6 @@
-import { createMemoryRequestSchema, type CreateMemoryRequest } from '@memdev/contracts';
+import { createMemoryRequestSchema, defaultPrivacySettings, type CreateMemoryRequest } from '@memdev/contracts';
 import { checkCaptureUrl } from './lib/blocked-sites';
-import { currentUser, getApiBaseUrl, getBlockedDomains, hasApiPermission, signIn, signOut, validateCapture } from './services/api';
+import { currentUser, getApiBaseUrl, getPrivacySettings, hasApiPermission, signIn, signOut, validateCapture } from './services/api';
 import { openDashboard } from './services/dashboard';
 import { discardBlockedMutation, listAllLocalRecords, listLocalRecords, listQueue, localRecordToMemory, queueDelete, resolveMutation, saveCapture } from './storage/database';
 import { syncNow } from './sync/engine';
@@ -19,7 +19,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== 'memdev-save-selection' || !info.selectionText?.trim() || !tab?.url) return;
-  void openContextCapture(info.selectionText, tab.url, tab.title ?? '', tab.id).catch(() => undefined);
+  void openContextCapture(info.selectionText, tab.url, tab.title ?? '', tab.id).catch(async (error: unknown) => {
+    await chrome.storage.session.set({ [pendingCaptureKey]: { error: error instanceof Error ? error.message : 'MemDev could not start capture.' } });
+    await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?context=1') });
+  });
 });
 
 chrome.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
@@ -53,9 +56,9 @@ async function handle(message: Message): Promise<unknown> {
     const user = await currentUser();
     const payload = validateCapture(message.payload);
     if (!payload.sourceUrl) throw new Error('The page URL is required so MemDev can apply your sensitive-site policy.');
-    const blockedDomains = await getBlockedDomains();
-    const checked = payload.sourceUrl ? checkCaptureUrl(payload.sourceUrl, blockedDomains) : null;
-    if (checked && !checked.allowed) throw new Error('This site is blocked. The capture was not stored or queued.');
+    const privacy = await getPrivacySettings(user.id);
+    const checked = checkCaptureUrl(payload.sourceUrl, privacy);
+    if (!checked.allowed) throw blockedSiteMessage(checked.domain);
     const id = await saveCapture(user.id, payload);
     void syncNow(user.id).catch(() => undefined);
     return { id, queued: true };
@@ -66,9 +69,10 @@ async function handle(message: Message): Promise<unknown> {
     const record = (await listAllLocalRecords(user.id)).find((item) => item.id === id);
     if (!record) throw new Error('This saved item is unavailable.');
     const sourceUrl = record.payload.sourceUrl ?? (record.remote?.domain ? `https://${record.remote.domain}` : null);
-    if (!sourceUrl || !checkCaptureUrl(sourceUrl, await getBlockedDomains()).allowed) {
-      throw new Error('This site is blocked. The delete was not added to the sync queue.');
-    }
+    const privacy = await getPrivacySettings(user.id);
+    const checked = sourceUrl ? checkCaptureUrl(sourceUrl, privacy) : null;
+    if (!checked) throw new Error('The original page URL is unavailable, so privacy protection cannot verify this delete.');
+    if (!checked.allowed) throw new Error(`This action is blocked by privacy protection for ${checked.domain}.`);
     await queueDelete(user.id, id);
     void syncNow(user.id).catch(() => undefined);
     return { queued: true };
@@ -93,15 +97,23 @@ async function handle(message: Message): Promise<unknown> {
 }
 
 async function state() {
-  const [blockedDomains, apiBaseUrl, permitted] = await Promise.all([getBlockedDomains(), getApiBaseUrl(), hasApiPermission()]);
-  if (!permitted) return { user: null, memories: [], queue: [], blockedDomains, apiBaseUrl };
+  const [apiBaseUrl, permitted] = await Promise.all([getApiBaseUrl(), hasApiPermission()]);
+  if (!permitted) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const check = tab?.url ? checkCaptureUrl(tab.url, defaultPrivacySettings) : null;
+    return { user: null, memories: [], queue: [], apiBaseUrl, privacySettings: defaultPrivacySettings,
+      blockedSite: check && !check.allowed ? { domain: check.domain, category: check.category } : null };
+  }
   try {
     const user = await currentUser();
-    const [records, queue] = await Promise.all([listLocalRecords(user.id), listQueue(user.id)]);
-    return { user, memories: records.map((record) => ({ ...localRecordToMemory(record), localState: record.syncState })), queue, blockedDomains, apiBaseUrl };
+    const [records, queue, privacySettings] = await Promise.all([listLocalRecords(user.id), listQueue(user.id), getPrivacySettings(user.id)]);
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const check = tab?.url ? checkCaptureUrl(tab.url, privacySettings) : null;
+    return { user, memories: records.map((record) => ({ ...localRecordToMemory(record), localState: record.syncState })), queue, apiBaseUrl,
+      privacySettings, blockedSite: check && !check.allowed ? { domain: check.domain, category: check.category } : null };
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'status' in error && error.status === 401) {
-      return { user: null, memories: [], queue: [], blockedDomains, apiBaseUrl };
+      return { user: null, memories: [], queue: [], apiBaseUrl, privacySettings: defaultPrivacySettings, blockedSite: null };
     }
     throw error;
   }
@@ -116,16 +128,27 @@ async function pendingCapture(): Promise<unknown> {
 async function readPage(selection: boolean): Promise<{ url: string; title: string; selectedText: string; capturedAt: string; sourceTabId: number }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) throw new Error('Open a regular webpage to capture it.');
-  const checked = checkCaptureUrl(tab.url, await getBlockedDomains());
-  if (!checked.allowed) throw new Error(checked.reason === 'blocked_domain' ? 'This site is blocked by your sensitive-site policy.' : 'This browser page cannot be captured.');
+  const user = await currentUser();
+  const privacy = await getPrivacySettings(user.id);
+  const checked = checkCaptureUrl(tab.url, privacy);
+  if (!checked.allowed) {
+    if (checked.reason === 'blocked_domain') throw blockedSiteMessage(checked.domain);
+    throw new Error('This browser page cannot be captured.');
+  }
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  const pageContext = await chrome.tabs.sendMessage(tab.id, { type: 'MEMDEV_CHECK_PAGE' }) as { sensitiveFormDetected?: boolean } | undefined;
+  if (pageContext?.sensitiveFormDetected && privacy.enabledCategories.includes('sensitive_forms')) {
+    throw blockedSiteMessage(checked.url.hostname);
+  }
   let selectedText = '';
   let title = tab.title ?? '';
   if (selection) {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-    const context = await chrome.tabs.sendMessage(tab.id, { type: 'MEMDEV_READ_SELECTION' }) as { url?: string; selectedText?: string; title?: string } | undefined;
+    const context = await chrome.tabs.sendMessage(tab.id, { type: 'MEMDEV_READ_SELECTION' }) as { url?: string; selectedText?: string; title?: string; sensitiveFormDetected?: boolean } | undefined;
     selectedText = context?.selectedText ?? '';
     title = context?.title ?? title;
     if (context?.url && context.url !== checked.url.href) throw new Error('The page changed while capture was starting. Please try again.');
+    if (context?.sensitiveFormDetected && privacy.enabledCategories.includes('sensitive_forms')) throw blockedSiteMessage(checked.url.hostname);
     if (!selectedText.trim()) throw new Error('Select text on the page before capturing it.');
   }
   const context = { url: checked.url.href, title, selectedText, capturedAt: new Date().toISOString(), sourceTabId: tab.id };
@@ -138,15 +161,29 @@ async function readPage(selection: boolean): Promise<{ url: string; title: strin
 }
 
 async function openContextCapture(selectedText: string, pageUrl: string, title: string, sourceTabId?: number): Promise<void> {
-  const checked = checkCaptureUrl(pageUrl, await getBlockedDomains());
-  if (!checked.allowed) return;
+  const user = await currentUser();
+  const privacy = await getPrivacySettings(user.id);
+  const checked = checkCaptureUrl(pageUrl, privacy);
+  if (!checked.allowed) {
+    if (checked.reason === 'blocked_domain') await openBlockedCapture(checked.domain, checked.category);
+    else await openBlockedCapture(checked.domain, undefined, 'This browser page cannot be captured.');
+    return;
+  }
   let readableText = selectedText;
-  if (sourceTabId !== undefined) {
-    try {
-      await chrome.scripting.executeScript({ target: { tabId: sourceTabId }, files: ['content.js'] });
-      const selection = await chrome.tabs.sendMessage(sourceTabId, { type: 'MEMDEV_READ_SELECTION' }) as { selectedText?: string } | undefined;
-      readableText = selection?.selectedText ?? '';
-    } catch { /* Keep the browser-provided plain-text selection if injection is unavailable. */ }
+  if (sourceTabId === undefined) {
+    await openBlockedCapture(checked.url.hostname, undefined, 'MemDev could not verify privacy context on this page. Capture is disabled for safety.');
+    return;
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: sourceTabId }, files: ['content.js'] });
+    const selection = await chrome.tabs.sendMessage(sourceTabId, { type: 'MEMDEV_READ_SELECTION' }) as { selectedText?: string; sensitiveFormDetected?: boolean } | undefined;
+    if (selection?.sensitiveFormDetected && privacy.enabledCategories.includes('sensitive_forms')) {
+      await openBlockedCapture(checked.url.hostname); return;
+    }
+    readableText = selection?.selectedText ?? '';
+  } catch {
+    await openBlockedCapture(checked.url.hostname, undefined, 'MemDev could not verify privacy context on this page. Capture is disabled for safety.');
+    return;
   }
   const context = { url: checked.url.href, title, selectedText: readableText, capturedAt: new Date().toISOString(),
     ...(sourceTabId === undefined ? {} : { sourceTabId }) };
@@ -154,6 +191,15 @@ async function openContextCapture(selectedText: string, pageUrl: string, title: 
     pageTitle: title, domain: checked.url.hostname, clientCreatedAt: context.capturedAt });
   await chrome.storage.session.set({ [pendingCaptureKey]: { context, payload } });
   await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?context=1') });
+}
+
+async function openBlockedCapture(domain: string, category?: string, reason?: string): Promise<void> {
+  await chrome.storage.session.set({ [pendingCaptureKey]: { blockedSite: { domain, category, reason } } });
+  await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?context=1') });
+}
+
+function blockedSiteMessage(domain: string): Error {
+  return new Error(`Capture is disabled on this site by your privacy settings. Blocked domain: ${domain}.`);
 }
 
 async function resumePendingSync(): Promise<void> {
