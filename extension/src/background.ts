@@ -1,6 +1,7 @@
 import { createMemoryRequestSchema, type CreateMemoryRequest } from '@memdev/contracts';
 import { checkCaptureUrl } from './lib/blocked-sites';
 import { currentUser, getApiBaseUrl, getBlockedDomains, hasApiPermission, signIn, signOut, validateCapture } from './services/api';
+import { openDashboard } from './services/dashboard';
 import { discardBlockedMutation, listAllLocalRecords, listLocalRecords, listQueue, localRecordToMemory, queueDelete, resolveMutation, saveCapture } from './storage/database';
 import { syncNow } from './sync/engine';
 
@@ -18,7 +19,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== 'memdev-save-selection' || !info.selectionText?.trim() || !tab?.url) return;
-  void openContextCapture(info.selectionText, tab.url, tab.title ?? '');
+  void openContextCapture(info.selectionText, tab.url, tab.title ?? '', tab.id).catch(() => undefined);
 });
 
 chrome.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
@@ -38,8 +39,16 @@ async function handle(message: Message): Promise<unknown> {
     return { user };
   }
   if (message.type === 'SIGN_OUT') { await signOut(); return { signedOut: true }; }
+  if (message.type === 'OPEN_DASHBOARD') return openDashboard();
   if (message.type === 'READ_PAGE') return readPage(false);
   if (message.type === 'READ_SELECTION') return readPage(true);
+  if (message.type === 'CLEAR_SELECTION') {
+    const tabId = message.tabId;
+    if (typeof tabId === 'number' && Number.isInteger(tabId)) {
+      await chrome.tabs.sendMessage(tabId, { type: 'MEMDEV_CLEAR_SELECTION' });
+    }
+    return { cleared: true };
+  }
   if (message.type === 'SAVE_CAPTURE') {
     const user = await currentUser();
     const payload = validateCapture(message.payload);
@@ -104,7 +113,7 @@ async function pendingCapture(): Promise<unknown> {
   return result[pendingCaptureKey] ?? null;
 }
 
-async function readPage(selection: boolean): Promise<{ url: string; title: string; selectedText: string; capturedAt: string }> {
+async function readPage(selection: boolean): Promise<{ url: string; title: string; selectedText: string; capturedAt: string; sourceTabId: number }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) throw new Error('Open a regular webpage to capture it.');
   const checked = checkCaptureUrl(tab.url, await getBlockedDomains());
@@ -119,7 +128,7 @@ async function readPage(selection: boolean): Promise<{ url: string; title: strin
     if (context?.url && context.url !== checked.url.href) throw new Error('The page changed while capture was starting. Please try again.');
     if (!selectedText.trim()) throw new Error('Select text on the page before capturing it.');
   }
-  const context = { url: checked.url.href, title, selectedText, capturedAt: new Date().toISOString() };
+  const context = { url: checked.url.href, title, selectedText, capturedAt: new Date().toISOString(), sourceTabId: tab.id };
   if (selection) {
     const parsed = createMemoryRequestSchema.safeParse({ captureType: 'text', selectedText, sourceUrl: context.url,
       pageTitle: context.title, domain: checked.url.hostname, clientCreatedAt: context.capturedAt });
@@ -128,11 +137,20 @@ async function readPage(selection: boolean): Promise<{ url: string; title: strin
   return context;
 }
 
-async function openContextCapture(selectedText: string, pageUrl: string, title: string): Promise<void> {
+async function openContextCapture(selectedText: string, pageUrl: string, title: string, sourceTabId?: number): Promise<void> {
   const checked = checkCaptureUrl(pageUrl, await getBlockedDomains());
   if (!checked.allowed) return;
-  const context = { url: checked.url.href, title, selectedText, capturedAt: new Date().toISOString() };
-  const payload: CreateMemoryRequest = validateCapture({ captureType: 'text', selectedText, sourceUrl: context.url,
+  let readableText = selectedText;
+  if (sourceTabId !== undefined) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: sourceTabId }, files: ['content.js'] });
+      const selection = await chrome.tabs.sendMessage(sourceTabId, { type: 'MEMDEV_READ_SELECTION' }) as { selectedText?: string } | undefined;
+      readableText = selection?.selectedText ?? '';
+    } catch { /* Keep the browser-provided plain-text selection if injection is unavailable. */ }
+  }
+  const context = { url: checked.url.href, title, selectedText: readableText, capturedAt: new Date().toISOString(),
+    ...(sourceTabId === undefined ? {} : { sourceTabId }) };
+  const payload: CreateMemoryRequest = validateCapture({ captureType: 'text', selectedText: readableText, sourceUrl: context.url,
     pageTitle: title, domain: checked.url.hostname, clientCreatedAt: context.capturedAt });
   await chrome.storage.session.set({ [pendingCaptureKey]: { context, payload } });
   await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?context=1') });

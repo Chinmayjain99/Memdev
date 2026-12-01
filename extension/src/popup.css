@@ -11,6 +11,8 @@ button:disabled { cursor: wait; opacity: .58; }
 .topbar span { color: #75818b; font-size: 11px; margin-top: 2px; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: white; background: #245c53; font-weight: 800; }
 .signout { margin-left: auto; }
+.dashboard-link { margin-left: auto; }
+.dashboard-link + .signout { margin-left: 4px; }
 .card { border: 1px solid #e3e8e9; border-radius: 15px; background: #fff; box-shadow: 0 8px 26px #2336410a; }
 .auth-card { padding: 20px; }
 h1, h2, h3, p { margin-top: 0; }

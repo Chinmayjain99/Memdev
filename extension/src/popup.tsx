@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CreateMemoryRequest, Memory, PublicUser } from '@memdev/contracts';
-import { makeCaptureDraft, parseTags, type PageContext } from './lib/capture';
+import { makeCaptureDraft, parseTags, saveCaptureAndClearSelection, type PageContext } from './lib/capture';
 import { defaultBlockedSiteList, normalizeDomain } from './lib/blocked-sites';
 import { saveApiBaseUrl, saveBlockedDomains } from './services/api';
 import './popup.css';
@@ -71,7 +71,9 @@ function App() {
   async function save() {
     if (!draft) return;
     const payload = makeCaptureDraft(draft.context, { captureType: draft.captureType, title, manualNote: note, tags: parseTags(tags) }, state.blockedDomains);
-    await send('SAVE_CAPTURE', { payload });
+    await saveCaptureAndClearSelection(draft.captureType, draft.context.sourceTabId,
+      () => send('SAVE_CAPTURE', { payload }),
+      (tabId) => send('CLEAR_SELECTION', { tabId }));
     setDraft(null);
     setNotice('Saved on this device. It will sync when a connection is available.');
     await reload();
@@ -90,6 +92,7 @@ function App() {
 
   return <main className="shell">
     <header className="topbar"><div className="brand-mark">M</div><div><strong>MemDev</strong><span>Private memory capture</span></div>
+      <button className="quiet dashboard-link" disabled={busy} onClick={() => void act(async () => { await send('OPEN_DASHBOARD'); })}>Open dashboard</button>
       {state.user && <button className="quiet signout" disabled={busy} onClick={() => void act(async () => { await send('SIGN_OUT'); setState(initialState); setNotice('Signed out.'); })}>Sign out</button>}
     </header>
 

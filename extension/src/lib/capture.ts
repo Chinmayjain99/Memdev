@@ -1,7 +1,7 @@
 import { createMemoryRequestSchema, type CreateMemoryRequest } from '@memdev/contracts';
 import { checkCaptureUrl } from './blocked-sites';
 
-export type PageContext = { url: string; title: string; selectedText: string; capturedAt: string };
+export type PageContext = { url: string; title: string; selectedText: string; capturedAt: string; sourceTabId?: number };
 export type CaptureDraft = CreateMemoryRequest;
 
 export function makeCaptureDraft(context: PageContext, input: {
@@ -28,4 +28,16 @@ export function makeCaptureDraft(context: PageContext, input: {
 
 export function parseTags(value: string): string[] {
   return [...new Set(value.split(',').map((tag) => tag.trim()).filter(Boolean))];
+}
+
+export async function saveCaptureAndClearSelection(
+  captureType: 'text' | 'url',
+  sourceTabId: number | undefined,
+  save: () => Promise<void>,
+  clearSelection: (tabId: number) => Promise<void>,
+): Promise<void> {
+  await save();
+  if (captureType === 'text' && sourceTabId !== undefined) {
+    try { await clearSelection(sourceTabId); } catch { /* Saving is already complete. */ }
+  }
 }

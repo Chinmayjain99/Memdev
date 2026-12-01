@@ -13,6 +13,8 @@ The extension is a Chrome/Chromium Manifest V3 React + TypeScript app. It reuses
 
 The unpacked extension ID must stay the same between reloads. For a stable local ID, load the same unpacked folder and retain the browser profile. Remote API origins must use HTTPS; `localhost` and `127.0.0.1` are allowed for development. `npm run dev:extension` rebuilds the unpacked output when files change; reload the extension from `chrome://extensions` to pick up a rebuilt service worker.
 
+The popup's **Open dashboard** action opens the dashboard in a separate tab. It defaults to `http://localhost:5173`; set `VITE_MEMDEV_DASHBOARD_URL` when building the extension to use a different dashboard origin.
+
 ## Capture and privacy
 
 - Click the extension button and choose **Selected text** or **Current page**. A browser context-menu item can open the selected-text review screen too. The user reviews the selection, source URL, title, note, and comma-separated tags before saving.
